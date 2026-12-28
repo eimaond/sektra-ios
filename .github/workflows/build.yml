@@ -1,0 +1,54 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Unpack project
+        run: unzip -q SEKTRA-GitHub.zip -d project
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: project
+        run: xcodegen generate
+
+      - name: Build unsigned app
+        working-directory: project
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project SEKTRA.xcodeproj \
+            -scheme SEKTRA \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build | tee build.log
+
+      - name: Package IPA
+        working-directory: project
+        run: |
+          APP=$(find build/Build/Products/Release-iphoneos -maxdepth 2 -name '*.app' | head -1)
+          echo "APP=$APP"
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/
+          zip -qry ../Sektra-unsigned.ipa Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Sektra-unsigned-ipa
+          path: Sektra-unsigned.ipa
